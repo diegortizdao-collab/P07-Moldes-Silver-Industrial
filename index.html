@@ -243,7 +243,7 @@ function fmtDT(iso){if(!iso)return '—';var d=new Date(iso);return d.toLocaleDa
 
 async function api(path,opts){
   opts=opts||{};
-  var h={'X-Clave':S.clave};
+  var h=S.clave?{'X-Clave':S.clave}:(S.sso?{'Authorization':'Bearer '+S.sso}:{'X-Clave':''});
   if(opts.body)h['Content-Type']='application/json';
   var r;
   try{ r=await fetch(API+path,{method:opts.method||'GET',headers:h,body:opts.body?JSON.stringify(opts.body):undefined}); }
@@ -267,18 +267,27 @@ $('loginForm').addEventListener('submit',async function(ev){
   }catch(e){ S.clave=''; $('lgErr').textContent=e.status===401||e.status===403?'Clave incorrecta.':e.message; }
   $('lgBtn').disabled=false;
 });
+// Ingreso único desde la portada del SGC (rol Dirección): si no hay clave propia, se usa ese pase.
+function leerSSO(){ try{ if(sessionStorage.getItem('p07_sso_off'))return null; var t=JSON.parse(localStorage.getItem('sgc_nc_token')||'null'); return t&&t.token&&t.rol==='direccion'&&t.expira>Date.now()?t:null; }catch(e){ return null; } }
 async function tryAuto(){
-  if(!S.clave||!S.nombre)return;
+  if(!S.clave||!S.nombre){
+    var t=leerSSO(); if(!t)return;
+    S.sso=t.token; S.nombre=t.nombre||t.email;
+    try{ var r0=await api('/api/login',{method:'POST',body:{}}); S.rol=r0.rol; await enter(); }
+    catch(e){ S.sso=''; }
+    return;
+  }
   try{ var r=await api('/api/login',{method:'POST',body:{}}); S.rol=r.rol; await enter(); }
   catch(e){ if(e.status===401||e.status===403){S.clave='';LS.del('p07_clave')} }
 }
 $('btnSalir').addEventListener('click',function(){
   S.clave='';S.rol=null;LS.del('p07_clave');clearInterval(S.timer);
+  if(S.sso){ S.sso=''; try{sessionStorage.setItem('p07_sso_off','1')}catch(e){} }
   $('app').classList.add('hidden');$('login').classList.remove('hidden');$('lgClave').value='';
 });
 async function enter(){
   $('login').classList.add('hidden');$('app').classList.remove('hidden');
-  $('userChip').textContent=S.nombre+' · '+(S.rol==='admin'?'Administrador':'Planta');
+  $('userChip').textContent=S.nombre+' · '+(S.rol==='admin'?'Administrador':(S.rol==='direccion'||S.rol==='direccion_edita')?'Dirección':'Planta');
   $('tabAdmin').classList.toggle('hidden',S.rol!=='admin');
   await load(true);
   var hq=/[#&]q=([^&]*)/.exec(location.hash); if(hq){ try{ $('q').value=decodeURIComponent(hq[1]); }catch(e){} renderMoldes(); }
